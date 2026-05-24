@@ -66,14 +66,11 @@ class AuthCubit extends Cubit<AuthState> {
       uid: uid,
       imageFile: imageFile,
     );
-    return result.fold(
-      (failure) => null,
-      (url) {
-        if (currentState is AuthAuthenticated) {
-          emit(AuthAuthenticated(currentState.user.copyWith(profilePic: url)));
-        }
-        return url;
-      },
-    );
+    return result.fold((failure) => null, (url) {
+      if (currentState is AuthAuthenticated) {
+        emit(AuthAuthenticated(currentState.user.copyWith(profilePic: url)));
+      }
+      return url;
+    });
   }
 }

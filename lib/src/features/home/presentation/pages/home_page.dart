@@ -1,3 +1,4 @@
+import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_screenutil/flutter_screenutil.dart';
@@ -131,6 +132,12 @@ class _HomePageState extends State<HomePage> {
             species: _selectedSpecies,
           )
         : const <PetCareProfile>[];
+    final applicationStatuses = state is CareLoaded
+        ? state.applicationStatuses
+        : const <String, String>{};
+    final favoritePetIds = state is CareLoaded
+        ? state.favoritePetIds
+        : const <String>{};
     final filteredProfiles = _careService.searchProfiles(
       sourcePlans.map((plan) => plan.pet).toList(),
       query: _searchController.text,
@@ -206,7 +213,11 @@ class _HomePageState extends State<HomePage> {
           ...adoptionPets.map(
             (pet) => Padding(
               padding: EdgeInsets.only(bottom: 14.h),
-              child: _AdoptionPetCard(pet: pet),
+              child: _AdoptionPetCard(
+                pet: pet,
+                requestStatus: applicationStatuses[pet.id],
+                isFavorite: favoritePetIds.contains(pet.id),
+              ),
             ),
           ),
         SizedBox(height: 24.h),
@@ -253,8 +264,14 @@ class _HomePageState extends State<HomePage> {
 
 class _AdoptionPetCard extends StatelessWidget {
   final PetCareProfile pet;
+  final String? requestStatus;
+  final bool isFavorite;
 
-  const _AdoptionPetCard({required this.pet});
+  const _AdoptionPetCard({
+    required this.pet,
+    required this.requestStatus,
+    required this.isFavorite,
+  });
 
   @override
   Widget build(BuildContext context) {
@@ -275,7 +292,29 @@ class _AdoptionPetCard extends StatelessWidget {
                 color: AppColors.primary.withValues(alpha: 0.14),
                 borderRadius: BorderRadius.circular(12),
               ),
-              child: Icon(Icons.pets, color: AppColors.primary, size: 32.w),
+              child: pet.imageUrl != null && pet.imageUrl!.isNotEmpty
+                  ? ClipRRect(
+                      borderRadius: BorderRadius.circular(12),
+                      child: CachedNetworkImage(
+                        imageUrl: pet.imageUrl!,
+                        fit: BoxFit.cover,
+                        placeholder: (context, url) => Center(
+                          child: SizedBox(
+                            width: 20.w,
+                            height: 20.w,
+                            child: const CircularProgressIndicator(
+                              strokeWidth: 2,
+                            ),
+                          ),
+                        ),
+                        errorWidget: (context, url, error) => Icon(
+                          Icons.pets,
+                          color: AppColors.primary,
+                          size: 32.w,
+                        ),
+                      ),
+                    )
+                  : Icon(Icons.pets, color: AppColors.primary, size: 32.w),
             ),
             SizedBox(width: 14.w),
             Expanded(
@@ -293,6 +332,24 @@ class _AdoptionPetCard extends StatelessWidget {
                           ).textTheme.headlineMedium?.copyWith(fontSize: 18.sp),
                         ),
                       ),
+                      IconButton(
+                        tooltip: isFavorite
+                            ? 'Remove from favorites'
+                            : 'Add to favorites',
+                        onPressed: user == null
+                            ? null
+                            : () => context.read<CareCubit>().toggleFavoritePet(
+                                uid: user.uid,
+                                pet: pet,
+                                isFavorite: isFavorite,
+                              ),
+                        icon: Icon(
+                          isFavorite
+                              ? Icons.favorite_rounded
+                              : Icons.favorite_border_rounded,
+                          color: AppColors.secondary,
+                        ),
+                      ),
                       _StatusPill(text: pet.adoptionStatus),
                     ],
                   ),
@@ -305,29 +362,290 @@ class _AdoptionPetCard extends StatelessWidget {
                     overflow: TextOverflow.ellipsis,
                   ),
                   SizedBox(height: 12.h),
-                  ElevatedButton.icon(
-                    onPressed: user == null || isOwner
-                        ? null
-                        : () async {
-                            await context
-                                .read<CareCubit>()
-                                .submitAdoptionApplication(
-                                  uid: user.uid,
-                                  pet: pet,
-                                  applicantName: user.name,
-                                );
-                            if (!context.mounted) return;
-                            ScaffoldMessenger.of(context).showSnackBar(
-                              SnackBar(
-                                content: Text(
-                                  'Application sent for ${pet.name}',
-                                ),
+                  Row(
+                    children: [
+                      Expanded(
+                        child: OutlinedButton.icon(
+                          onPressed: () => _showPetDetails(context, pet),
+
+                          ///   icon: const Icon(Icons.info_outline),
+                          label: const Text('Details'),
+                        ),
+                      ),
+                      SizedBox(width: 8.w),
+                      if (requestStatus != null) ...[
+                        Expanded(
+                          child: OutlinedButton.icon(
+                            onPressed: user == null || pet.ownerId.isEmpty
+                                ? null
+                                : () => context.push(
+                                    '/chat-detail/${pet.ownerId}',
+                                  ),
+                            icon: const Icon(Icons.chat_bubble_outline),
+                            label: const Text('Chat'),
+                          ),
+                        ),
+                        SizedBox(width: 8.w),
+                        Expanded(
+                          child: OutlinedButton.icon(
+                            onPressed: user == null
+                                ? null
+                                : () async {
+                                    final confirmed = await showDialog<bool>(
+                                      context: context,
+                                      builder: (context) => AlertDialog(
+                                        title: const Text('Withdraw Request'),
+                                        content: Text(
+                                          'Are you sure you want to withdraw your adoption request for ${pet.name}?',
+                                        ),
+                                        actions: [
+                                          TextButton(
+                                            onPressed: () =>
+                                                Navigator.pop(context, false),
+                                            child: const Text('Cancel'),
+                                          ),
+                                          TextButton(
+                                            onPressed: () =>
+                                                Navigator.pop(context, true),
+                                            child: const Text('Withdraw'),
+                                          ),
+                                        ],
+                                      ),
+                                    );
+                                    if (confirmed == true && context.mounted) {
+                                      await context
+                                          .read<CareCubit>()
+                                          .deleteAdoptionApplication(
+                                            uid: user.uid,
+                                            petId: pet.id,
+                                            applicantId: user.uid,
+                                          );
+                                      if (context.mounted) {
+                                        ScaffoldMessenger.of(
+                                          context,
+                                        ).showSnackBar(
+                                          SnackBar(
+                                            content: Text(
+                                              'Your request for ${pet.name} has been withdrawn',
+                                            ),
+                                          ),
+                                        );
+                                      }
+                                    }
+                                  },
+                            icon: const Icon(Icons.cancel_outlined),
+                            label: const Text('Withdraw'),
+                            style: OutlinedButton.styleFrom(
+                              foregroundColor: AppColors.error,
+                            ),
+                          ),
+                        ),
+                      ] else if (isOwner) ...[
+                        if (pet.pendingApplicantId != null &&
+                            pet.pendingApplicantId!.isNotEmpty) ...[
+                          Expanded(
+                            child: OutlinedButton.icon(
+                              onPressed: user == null
+                                  ? null
+                                  : () async {
+                                      final confirmed = await showDialog<bool>(
+                                        context: context,
+                                        builder: (context) => AlertDialog(
+                                          title: const Text('Reject Request'),
+                                          content: Text(
+                                            'Are you sure you want to reject the adoption request for ${pet.name}?',
+                                          ),
+                                          actions: [
+                                            TextButton(
+                                              onPressed: () =>
+                                                  Navigator.pop(context, false),
+                                              child: const Text('Cancel'),
+                                            ),
+                                            TextButton(
+                                              onPressed: () =>
+                                                  Navigator.pop(context, true),
+                                              child: const Text('Reject'),
+                                            ),
+                                          ],
+                                        ),
+                                      );
+                                      if (confirmed == true &&
+                                          context.mounted) {
+                                        await context
+                                            .read<CareCubit>()
+                                            .updateApplicationStatus(
+                                              ownerId: user.uid,
+                                              petId: pet.id,
+                                              applicantId:
+                                                  pet.pendingApplicantId!,
+                                              status: 'rejected',
+                                            );
+                                        if (context.mounted) {
+                                          ScaffoldMessenger.of(
+                                            context,
+                                          ).showSnackBar(
+                                            SnackBar(
+                                              content: Text(
+                                                'Request for ${pet.name} has been rejected',
+                                              ),
+                                            ),
+                                          );
+                                        }
+                                      }
+                                    },
+                              icon: const Icon(Icons.close),
+                              label: const Text('Reject'),
+                              style: OutlinedButton.styleFrom(
+                                foregroundColor: AppColors.error,
                               ),
-                            );
-                          },
-                    icon: const Icon(Icons.volunteer_activism_outlined),
-                    label: Text(isOwner ? 'Your listing' : 'Apply to adopt'),
+                            ),
+                          ),
+                          SizedBox(width: 8.w),
+                          Expanded(
+                            child: ElevatedButton.icon(
+                              onPressed: user == null
+                                  ? null
+                                  : () async {
+                                      final confirmed = await showDialog<bool>(
+                                        context: context,
+                                        builder: (context) => AlertDialog(
+                                          title: const Text('Approve Request'),
+                                          content: Text(
+                                            'Are you sure you want to approve the adoption request for ${pet.name}?',
+                                          ),
+                                          actions: [
+                                            TextButton(
+                                              onPressed: () =>
+                                                  Navigator.pop(context, false),
+                                              child: const Text('Cancel'),
+                                            ),
+                                            TextButton(
+                                              onPressed: () =>
+                                                  Navigator.pop(context, true),
+                                              child: const Text('Approve'),
+                                            ),
+                                          ],
+                                        ),
+                                      );
+                                      if (confirmed == true &&
+                                          context.mounted) {
+                                        await context
+                                            .read<CareCubit>()
+                                            .updateApplicationStatus(
+                                              ownerId: user.uid,
+                                              petId: pet.id,
+                                              applicantId:
+                                                  pet.pendingApplicantId!,
+                                              status: 'approved',
+                                            );
+                                        if (context.mounted) {
+                                          ScaffoldMessenger.of(
+                                            context,
+                                          ).showSnackBar(
+                                            SnackBar(
+                                              content: Text(
+                                                'Request for ${pet.name} has been approved',
+                                              ),
+                                            ),
+                                          );
+                                        }
+                                      }
+                                    },
+                              icon: const Icon(Icons.check),
+                              label: const Text('Approve'),
+                            ),
+                          ),
+                        ] else ...[
+                          Expanded(
+                            child: OutlinedButton.icon(
+                              onPressed: user == null
+                                  ? null
+                                  : () async {
+                                      final confirmed = await showDialog<bool>(
+                                        context: context,
+                                        builder: (context) => AlertDialog(
+                                          title: const Text('Delete Listing'),
+                                          content: Text(
+                                            'Are you sure you want to remove ${pet.name} from adoption?',
+                                          ),
+                                          actions: [
+                                            TextButton(
+                                              onPressed: () =>
+                                                  Navigator.pop(context, false),
+                                              child: const Text('Cancel'),
+                                            ),
+                                            TextButton(
+                                              onPressed: () =>
+                                                  Navigator.pop(context, true),
+                                              child: const Text('Delete'),
+                                            ),
+                                          ],
+                                        ),
+                                      );
+                                      if (confirmed == true &&
+                                          context.mounted) {
+                                        await context
+                                            .read<CareCubit>()
+                                            .deletePet(
+                                              uid: user.uid,
+                                              petId: pet.id,
+                                            );
+                                        if (context.mounted) {
+                                          ScaffoldMessenger.of(
+                                            context,
+                                          ).showSnackBar(
+                                            SnackBar(
+                                              content: Text(
+                                                '${pet.name} has been removed from adoption',
+                                              ),
+                                            ),
+                                          );
+                                        }
+                                      }
+                                    },
+                              icon: const Icon(Icons.delete_outline),
+                              label: const Text('Delete'),
+                              style: OutlinedButton.styleFrom(
+                                foregroundColor: AppColors.error,
+                              ),
+                            ),
+                          ),
+                        ],
+                      ] else
+                        Expanded(
+                          child: ElevatedButton.icon(
+                            onPressed: user == null
+                                ? null
+                                : () async {
+                                    final chatId = await context
+                                        .read<CareCubit>()
+                                        .submitAdoptionApplication(
+                                          uid: user.uid,
+                                          pet: pet,
+                                          applicantName: user.name,
+                                        );
+                                    if (!context.mounted) return;
+                                    ScaffoldMessenger.of(context).showSnackBar(
+                                      SnackBar(
+                                        content: Text(
+                                          'Application sent for ${pet.name}',
+                                        ),
+                                      ),
+                                    );
+                                    if (chatId != null && context.mounted) {
+                                      context.push('/chat-detail/$chatId');
+                                    }
+                                  },
+                            icon: const Icon(Icons.volunteer_activism_outlined),
+                            label: const Text('Apply'),
+                          ),
+                        ),
+                    ],
                   ),
+                  if (requestStatus != null) ...[
+                    SizedBox(height: 8.h),
+                    _RequestStatusPill(status: requestStatus!),
+                  ],
                 ],
               ),
             ),
@@ -335,6 +653,99 @@ class _AdoptionPetCard extends StatelessWidget {
         ),
       ),
     );
+  }
+
+  void _showPetDetails(BuildContext context, PetCareProfile pet) {
+    showModalBottomSheet<void>(
+      context: context,
+      showDragHandle: true,
+      isScrollControlled: true,
+      builder: (context) {
+        return Padding(
+          padding: EdgeInsets.fromLTRB(20.w, 8.h, 20.w, 24.h),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              if (pet.imageUrl != null && pet.imageUrl!.isNotEmpty)
+                ClipRRect(
+                  borderRadius: BorderRadius.circular(12),
+                  child: CachedNetworkImage(
+                    imageUrl: pet.imageUrl!,
+                    height: 180.h,
+                    width: double.infinity,
+                    fit: BoxFit.cover,
+                  ),
+                ),
+              SizedBox(height: 16.h),
+              Text(
+                pet.name,
+                style: Theme.of(
+                  context,
+                ).textTheme.headlineMedium?.copyWith(fontSize: 22.sp),
+              ),
+              SizedBox(height: 6.h),
+              Text('${pet.breed} - ${pet.species} - ${pet.gender}'),
+              SizedBox(height: 12.h),
+              Wrap(
+                spacing: 8.w,
+                runSpacing: 8.h,
+                children: [
+                  _InfoChip(label: '${pet.ageMonths} months'),
+                  _InfoChip(label: '${pet.weightKg.toStringAsFixed(1)} kg'),
+                  _InfoChip(label: pet.adoptionStatus),
+                  ...pet.traits.map((trait) => _InfoChip(label: trait)),
+                ],
+              ),
+              SizedBox(height: 16.h),
+              Text(
+                pet.description,
+                style: Theme.of(context).textTheme.bodyLarge,
+              ),
+            ],
+          ),
+        );
+      },
+    );
+  }
+}
+
+class _RequestStatusPill extends StatelessWidget {
+  final String status;
+
+  const _RequestStatusPill({required this.status});
+
+  @override
+  Widget build(BuildContext context) {
+    final color = switch (status) {
+      'approved' => AppColors.success,
+      'under_review' => AppColors.warning,
+      'rejected' => AppColors.error,
+      _ => AppColors.info,
+    };
+    return Container(
+      width: double.infinity,
+      padding: EdgeInsets.symmetric(horizontal: 10.w, vertical: 8.h),
+      decoration: BoxDecoration(
+        color: color.withValues(alpha: 0.1),
+        borderRadius: BorderRadius.circular(8),
+      ),
+      child: Text(
+        'Request status: ${status.replaceAll('_', ' ')}',
+        style: TextStyle(color: color, fontWeight: FontWeight.w700),
+      ),
+    );
+  }
+}
+
+class _InfoChip extends StatelessWidget {
+  final String label;
+
+  const _InfoChip({required this.label});
+
+  @override
+  Widget build(BuildContext context) {
+    return Chip(label: Text(label));
   }
 }
 
@@ -443,7 +854,31 @@ class _PetCareCard extends StatelessWidget {
                 CircleAvatar(
                   radius: 28.r,
                   backgroundColor: AppColors.primary.withValues(alpha: 0.14),
-                  child: Icon(Icons.pets, color: AppColors.primary, size: 28.w),
+                  child:
+                      plan.pet.imageUrl != null && plan.pet.imageUrl!.isNotEmpty
+                      ? ClipOval(
+                          child: CachedNetworkImage(
+                            imageUrl: plan.pet.imageUrl!,
+                            width: 56.r,
+                            height: 56.r,
+                            fit: BoxFit.cover,
+                            placeholder: (context, url) => Center(
+                              child: SizedBox(
+                                width: 14.w,
+                                height: 14.w,
+                                child: const CircularProgressIndicator(
+                                  strokeWidth: 1.5,
+                                ),
+                              ),
+                            ),
+                            errorWidget: (context, url, error) => Icon(
+                              Icons.pets,
+                              color: AppColors.primary,
+                              size: 28.w,
+                            ),
+                          ),
+                        )
+                      : Icon(Icons.pets, color: AppColors.primary, size: 28.w),
                 ),
                 SizedBox(width: 12.w),
                 Expanded(
@@ -554,21 +989,32 @@ class _StatusPill extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final color = _statusColor(text);
     return Container(
       padding: EdgeInsets.symmetric(horizontal: 10.w, vertical: 6.h),
       decoration: BoxDecoration(
-        color: AppColors.success.withValues(alpha: 0.12),
+        color: color.withValues(alpha: 0.12),
         borderRadius: BorderRadius.circular(20),
       ),
       child: Text(
-        text,
+        text.replaceAll('_', ' '),
         style: TextStyle(
-          color: AppColors.success,
+          color: color,
           fontSize: 12.sp,
           fontWeight: FontWeight.w700,
         ),
       ),
     );
+  }
+
+  Color _statusColor(String status) {
+    return switch (status) {
+      'available' || 'Stable' => AppColors.success,
+      'pending' || 'under_review' => AppColors.warning,
+      'adopted' || 'approved' => AppColors.secondary,
+      'rejected' => AppColors.error,
+      _ => AppColors.info,
+    };
   }
 }
 

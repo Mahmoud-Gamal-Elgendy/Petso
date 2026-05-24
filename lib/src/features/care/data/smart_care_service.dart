@@ -37,6 +37,9 @@ class PetCareProfile {
   final DateTime nextVaccineAt;
   final DateTime createdAt;
   final String adoptionStatus;
+  final String? imageUrl;
+  final String? videoUrl;
+  final String? pendingApplicantId;
 
   const PetCareProfile({
     required this.id,
@@ -56,6 +59,9 @@ class PetCareProfile {
     required this.nextVaccineAt,
     required this.createdAt,
     this.adoptionStatus = 'available',
+    this.imageUrl,
+    this.videoUrl,
+    this.pendingApplicantId,
   });
 
   factory PetCareProfile.fromFirestore(
@@ -85,6 +91,9 @@ class PetCareProfile {
       createdAt: createdAt,
       adoptionStatus:
           (json['adoptionStatus'] as String?)?.trim() ?? 'available',
+      imageUrl: json['imageUrl'] as String?,
+      videoUrl: json['videoUrl'] as String?,
+      pendingApplicantId: json['pendingApplicantId'] as String?,
     );
   }
 
@@ -105,6 +114,9 @@ class PetCareProfile {
     'nextVaccineAt': Timestamp.fromDate(nextVaccineAt),
     'createdAt': Timestamp.fromDate(createdAt),
     'adoptionStatus': adoptionStatus,
+    'imageUrl': imageUrl,
+    'videoUrl': videoUrl,
+    'pendingApplicantId': pendingApplicantId,
   };
 
   static DateTime _dateFromJson(dynamic value, {DateTime? fallback}) {

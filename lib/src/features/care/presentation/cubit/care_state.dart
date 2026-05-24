@@ -19,11 +19,26 @@ class CareLoading extends CareState {
 class CareLoaded extends CareState {
   final List<CarePlan> plans;
   final List<PetCareProfile> adoptionPets;
+  final List<PetCareProfile> favoritePets;
+  final Set<String> favoritePetIds;
+  final Map<String, String> applicationStatuses;
 
-  const CareLoaded({required this.plans, required this.adoptionPets});
+  const CareLoaded({
+    required this.plans,
+    required this.adoptionPets,
+    required this.favoritePets,
+    required this.favoritePetIds,
+    required this.applicationStatuses,
+  });
 
   @override
-  List<Object?> get props => [plans, adoptionPets];
+  List<Object?> get props => [
+    plans,
+    adoptionPets,
+    favoritePets,
+    favoritePetIds,
+    applicationStatuses,
+  ];
 }
 
 class CareEmpty extends CareState {

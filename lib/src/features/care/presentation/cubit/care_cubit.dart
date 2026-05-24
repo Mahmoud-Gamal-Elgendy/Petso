@@ -1,3 +1,4 @@
+import 'dart:io';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:petso/src/features/care/data/care_remote_data_source.dart';
 import 'package:petso/src/features/care/data/smart_care_service.dart';
@@ -13,7 +14,13 @@ class CareCubit extends Cubit<CareState> {
     try {
       final snapshot = await remoteDataSource.loadCareData(uid);
       emit(
-        CareLoaded(plans: snapshot.plans, adoptionPets: snapshot.adoptionPets),
+        CareLoaded(
+          plans: snapshot.plans,
+          adoptionPets: snapshot.adoptionPets,
+          favoritePets: snapshot.favoritePets,
+          favoritePetIds: snapshot.favoritePetIds,
+          applicationStatuses: snapshot.applicationStatuses,
+        ),
       );
     } catch (error) {
       emit(CareError(_friendlyError(error)));
@@ -23,10 +30,17 @@ class CareCubit extends Cubit<CareState> {
   Future<void> createPet({
     required String uid,
     required PetCareProfile pet,
+    File? imageFile,
+    File? videoFile,
   }) async {
     emit(const CareLoading());
     try {
-      await remoteDataSource.createPet(uid: uid, pet: pet);
+      await remoteDataSource.createPet(
+        uid: uid,
+        pet: pet,
+        imageFile: imageFile,
+        videoFile: videoFile,
+      );
       await loadCare(uid);
     } catch (error) {
       emit(CareError(_friendlyError(error)));
@@ -45,7 +59,24 @@ class CareCubit extends Cubit<CareState> {
     }
   }
 
-  Future<void> submitAdoptionApplication({
+  Future<void> toggleFavoritePet({
+    required String uid,
+    required PetCareProfile pet,
+    required bool isFavorite,
+  }) async {
+    try {
+      await remoteDataSource.toggleFavoritePet(
+        uid: uid,
+        pet: pet,
+        isFavorite: isFavorite,
+      );
+      await loadCare(uid);
+    } catch (error) {
+      emit(CareError(_friendlyError(error)));
+    }
+  }
+
+  Future<String?> submitAdoptionApplication({
     required String uid,
     required PetCareProfile pet,
     required String applicantName,
@@ -57,8 +88,10 @@ class CareCubit extends Cubit<CareState> {
         applicantName: applicantName,
       );
       await loadCare(uid);
+      return pet.ownerId.isNotEmpty ? pet.ownerId : null;
     } catch (error) {
       emit(CareError(_friendlyError(error)));
+      return null;
     }
   }
 
@@ -90,6 +123,53 @@ class CareCubit extends Cubit<CareState> {
         intensity: intensity,
       );
       await loadCare(uid);
+    } catch (error) {
+      emit(CareError(_friendlyError(error)));
+    }
+  }
+
+  Future<void> deletePet({required String uid, required String petId}) async {
+    emit(const CareLoading());
+    try {
+      await remoteDataSource.deletePet(uid: uid, petId: petId);
+      await loadCare(uid);
+    } catch (error) {
+      emit(CareError(_friendlyError(error)));
+    }
+  }
+
+  Future<void> deleteAdoptionApplication({
+    required String uid,
+    required String petId,
+    required String applicantId,
+  }) async {
+    emit(const CareLoading());
+    try {
+      await remoteDataSource.deleteAdoptionApplication(
+        uid: uid,
+        petId: petId,
+        applicantId: applicantId,
+      );
+      await loadCare(uid);
+    } catch (error) {
+      emit(CareError(_friendlyError(error)));
+    }
+  }
+
+  Future<void> updateApplicationStatus({
+    required String ownerId,
+    required String petId,
+    required String applicantId,
+    required String status,
+  }) async {
+    try {
+      await remoteDataSource.updateApplicationStatus(
+        ownerId: ownerId,
+        petId: petId,
+        applicantId: applicantId,
+        status: status,
+      );
+      await loadCare(ownerId);
     } catch (error) {
       emit(CareError(_friendlyError(error)));
     }

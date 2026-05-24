@@ -2,6 +2,7 @@ import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_screenutil/flutter_screenutil.dart';
+import 'package:petso/src/core/notifications/notification_service.dart';
 import '../../../../core/theme/app_colors.dart';
 
 class ChatPage extends StatefulWidget {
@@ -189,19 +190,54 @@ class _ChatPageState extends State<ChatPage> {
     final text = _messageController.text.trim();
     if (text.isEmpty) return;
     _messageController.clear();
-    final chatRef = FirebaseFirestore.instance
+    final firestore = FirebaseFirestore.instance;
+    final currentUser = FirebaseAuth.instance.currentUser;
+    final senderName = currentUser?.displayName?.trim().isNotEmpty == true
+        ? currentUser!.displayName!
+        : currentUser?.email ?? 'Petso user';
+    final now = FieldValue.serverTimestamp();
+    final senderChatRef = firestore
         .collection('users')
         .doc(uid)
         .collection('chats')
         .doc(chatId);
-    await chatRef.collection('messages').add({
-      'text': text,
-      'senderId': uid,
-      'createdAt': FieldValue.serverTimestamp(),
-    });
-    await chatRef.set({
+    final recipientChatRef = firestore
+        .collection('users')
+        .doc(chatId)
+        .collection('chats')
+        .doc(uid);
+    final message = {'text': text, 'senderId': uid, 'createdAt': now};
+
+    final senderSnapshot = await senderChatRef.get();
+    final senderChatData = senderSnapshot.data() ?? const <String, dynamic>{};
+    final batch = firestore.batch();
+    batch.set(senderChatRef.collection('messages').doc(), message);
+    batch.set(recipientChatRef.collection('messages').doc(), message);
+    batch.set(senderChatRef, {
       'lastMessage': text,
-      'updatedAt': FieldValue.serverTimestamp(),
+      'updatedAt': now,
     }, SetOptions(merge: true));
+    batch.set(recipientChatRef, {
+      'title': senderName,
+      'partnerName': uid,
+      'petId': senderChatData['petId'],
+      'petName': senderChatData['petName'],
+      'petImageUrl': senderChatData['petImageUrl'] ?? '',
+      'lastMessage': text,
+      'updatedAt': now,
+    }, SetOptions(merge: true));
+    await batch.commit();
+
+    await NotificationService.instance.queueUserNotification(
+      recipientId: chatId,
+      title: 'New message',
+      body: '$senderName: $text',
+      type: 'chat_message',
+      data: {
+        'chatId': uid,
+        'senderId': uid,
+        'petId': senderChatData['petId'] ?? '',
+      },
+    );
   }
 }

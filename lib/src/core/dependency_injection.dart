@@ -26,7 +26,11 @@ Future<void> initDependencies() async {
   );
   sl.registerLazySingleton(() => SmartCareService());
   sl.registerLazySingleton(
-    () => CareRemoteDataSource(firestore: sl(), smartCareService: sl()),
+    () => CareRemoteDataSource(
+      firestore: sl(),
+      storage: sl(),
+      smartCareService: sl(),
+    ),
   );
 
   // Repositories
